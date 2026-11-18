@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { QUICK_PRESET, THOROUGH_PRESET, calibrationSource, totalSeconds } from '../core/calibration';
 import { formatBytes, formatDuration } from '../core/format';
+import { encryptFile } from '../core/crypto';
+import { makeZip } from '../core/zip';
 import { type FrameSource, type SendPlan, type SendPlan2, createPlan, createPlan2, sourceV1, sourceV2, withCodes } from '../core/session';
 import type { Ecc } from '../core/types';
 import { QrPlayer } from './QrPlayer';
@@ -22,6 +24,9 @@ export function SenderPage({ debug, passphrase }: { debug: boolean; passphrase: 
   const [fps, setFps] = useState(3);
   const [codes, setCodes] = useState(1);
   const [gzip, setGzip] = useState(true);
+  const [count, setCount] = useState(1); // files in the selection (more than one is sent as a single zip)
+  const [password, setPassword] = useState('');
+  const [committed, setCommitted] = useState(''); // password after a short pause, so key derivation does not run on every keystroke
   const [headerEvery, setHeaderEvery] = useState(20);
   const [preset, setPreset] = useState<'quick' | 'thorough'>('quick');
   const [planned, setPlanned] = useState<Planned | null>(null);
@@ -34,25 +39,41 @@ export function SenderPage({ debug, passphrase }: { debug: boolean; passphrase: 
   const chunkSize = proto === 'QRT2' ? maxBytes - (maxBytes % 4) : maxBytes;
 
   useEffect(() => {
+    const t = setTimeout(() => setCommitted(password), 500);
+    return () => clearTimeout(t);
+  }, [password]);
+
+  useEffect(() => {
     if (!file) return;
     let stale = false;
     setBusy(true);
-    const job: Promise<Planned> = proto === 'QRT2'
-      ? createPlan2(file, { chunkSize, gzip }).then((plan) => ({ proto: 'QRT2' as const, plan }))
-      : createPlan(file, { chunkSize, gzip }).then((plan) => ({ proto: 'QRT1' as const, plan }));
-    job.then((p) => { if (!stale) { setPlanned(p); setBusy(false); } });
+    const source = committed ? encryptFile(file, committed) : Promise.resolve(file);
+    const job: Promise<Planned> = source.then((f) => proto === 'QRT2'
+      ? createPlan2(f, { chunkSize, gzip }).then((plan) => ({ proto: 'QRT2' as const, plan }))
+      : createPlan(f, { chunkSize, gzip }).then((plan) => ({ proto: 'QRT1' as const, plan })));
+    job.then((p) => { if (!stale) { setPlanned(p); setBusy(false); } }, () => { if (!stale) setBusy(false); });
     return () => { stale = true; };
-  }, [file, proto, chunkSize, gzip]);
+  }, [file, proto, chunkSize, gzip, committed]);
 
   const buildSource = (p: Planned, tag?: { v: number; e: string; f: number }): FrameSource =>
     withCodes(p.proto === 'QRT2' ? sourceV2(p.plan, headerEvery, tag) : sourceV1(p.plan, headerEvery, tag), codes);
 
   const preview = useMemo(() => (planned ? buildSource(planned) : null), [planned, headerEvery, codes]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const pick = async (f: File | undefined) => {
-    if (!f) return;
+  const pick = async (list: ArrayLike<File> | null | undefined) => {
+    const files = Array.from(list ?? []);
+    if (!files.length) return;
     setPlanned(null);
-    setFile({ bytes: new Uint8Array(await f.arrayBuffer()), name: f.name, mime: f.type });
+    if (files.length === 1) {
+      setCount(1);
+      setFile({ bytes: new Uint8Array(await files[0].arrayBuffer()), name: files[0].name, mime: files[0].type });
+      return;
+    }
+    try {
+      const items = await Promise.all(files.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) })));
+      setCount(files.length);
+      setFile({ bytes: makeZip(items), name: 'qr-transfer-files.zip', mime: 'application/zip' });
+    } catch { setFile(null); }
   };
 
   if (running)
@@ -76,7 +97,7 @@ export function SenderPage({ debug, passphrase }: { debug: boolean; passphrase: 
       {mode === 'calibrate' ? (
         <>
           <p className="summary">
-            Finds the fastest settings for this pair of devices. This screen cycles through QR sizes, speeds and one or two codes per frame; the Receive tab on the other device measures what it can read and recommends a setting. No file is sent.
+            Finds the fastest settings for this pair of devices. This screen cycles through QR sizes, speeds and one to four codes per frame; the Receive tab on the other device measures what it can read and recommends a setting. No file is sent.
           </p>
           <div className="settings">
             <label>Test plan
@@ -96,10 +117,10 @@ export function SenderPage({ debug, passphrase }: { debug: boolean; passphrase: 
             onClick={() => input.current?.click()}
             onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
             onDragLeave={() => setDrag(false)}
-            onDrop={(e) => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files[0]); }}
+            onDrop={(e) => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files); }}
           >
-            <input ref={input} type="file" hidden onChange={(e) => pick(e.target.files?.[0])} />
-            {file ? <><strong>{file.name}</strong><span>{formatBytes(file.bytes.length)}</span></> : <><strong>Choose a file to send</strong><span>or drop it here. Nothing leaves your device.</span></>}
+            <input ref={input} type="file" multiple hidden onChange={(e) => pick(e.target.files)} />
+            {file ? <><strong>{count > 1 ? `${count} files, sent as one zip` : file.name}</strong><span>{formatBytes(file.bytes.length)}</span></> : <><strong>Choose files to send</strong><span>Several files are sent as one zip. Or drop them here. Nothing leaves your device.</span></>}
           </div>
 
           <div className="settings">
@@ -119,8 +140,10 @@ export function SenderPage({ debug, passphrase }: { debug: boolean; passphrase: 
               <select value={codes} onChange={(e) => setCodes(Number(e.target.value))}>
                 <option value={1}>1 (standard)</option>
                 <option value={2}>2 (experimental: twice the data per frame)</option>
+                <option value={3}>3 (experimental)</option>
+                <option value={4}>4 (experimental, 2 x 2 grid)</option>
               </select>
-              {codes === 2 && <small>Use Version 30 or smaller so both codes stay large enough to read. Run Calibrate to compare.</small>}
+              {codes > 1 && <small>Use Version {codes === 2 ? 30 : codes === 3 ? 25 : 20} or smaller so every code stays large enough to read. Run Calibrate to compare.</small>}
             </label>
             <label>Error correction
               <select value={ecc} onChange={(e) => setEcc(e.target.value as Ecc)}>
@@ -135,6 +158,11 @@ export function SenderPage({ debug, passphrase }: { debug: boolean; passphrase: 
             <label>Repeat header every {headerEvery} frames
               <input type="range" min={5} max={60} step={5} value={headerEvery} onChange={(e) => setHeaderEvery(Number(e.target.value))} />
             </label>
+            <label>Password (optional)
+              <input type="password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} />
+              <small>Encrypts the file (AES-256) before it becomes QR codes and hides its name. The password is never sent: tell it to the receiver another way.</small>
+            </label>
+            {password && password.length < 8 && <p className="warn">Use at least 8 characters. Anyone who films the screen can try to guess a short password offline.</p>}
             <label className="check"><input type="checkbox" checked={gzip} onChange={(e) => setGzip(e.target.checked)} /> Try gzip automatically (used only when smaller)</label>
           </div>
 
@@ -146,8 +174,9 @@ export function SenderPage({ debug, passphrase }: { debug: boolean; passphrase: 
               </>}
             </p>
           )}
+          {committed && meta && !busy && <p className="summary">Encrypted. The file name is hidden, and the receiver needs the password.</p>}
           {meta && meta.total > 2000 && <p className="warn">This file needs {meta.total} chunks. Consider compressing it first or sending a smaller file.</p>}
-          <button className="primary" disabled={!planned || busy} onClick={() => planned && setRunning(buildSource(planned, { v: version, e: ecc, f: fps }))}>Start sending</button>
+          <button className="primary" disabled={!planned || busy || password !== committed} onClick={() => planned && setRunning(buildSource(planned, { v: version, e: ecc, f: fps }))}>Start sending</button>
         </>
       )}
     </section>

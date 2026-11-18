@@ -1,13 +1,14 @@
 import QRCode from 'qrcode';
 import { DATA_OVERHEAD } from '../core/protocol';
 import { base45EncodedLength } from '../core/base45';
+import { QR_MASK } from './mask';
 
 import type { Ecc } from '../core/types';
 export type { Ecc };
 
 /** Frames are alphanumeric-only; force that mode so V40 holds ~4296 chars at ECC L. */
 const build = (text: string, version: number, ecc: Ecc) =>
-  QRCode.create([{ data: text, mode: 'alphanumeric' } as never], { version, errorCorrectionLevel: ecc });
+  QRCode.create([{ data: text, mode: 'alphanumeric' } as never], { version, errorCorrectionLevel: ecc, maskPattern: QR_MASK });
 
 const cache = new Map<string, number>();
 

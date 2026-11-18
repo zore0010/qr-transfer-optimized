@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ENVELOPE_MIME } from '../core/crypto';
+import { DecryptPanel } from './DecryptPanel';
 import { Assembler, type Result, type TransferAssembler } from '../core/assembler';
+import { isSaveable, newAssembler } from '../core/resume';
+import { ProgressSaver, type SavedProgress, clearSaved, loadSaved } from './savedProgress';
 import { CalibTracker, recommend } from '../core/calibration';
 import { formatChunkList } from '../core/chunkList';
-import { FountainAssembler } from '../core/fountainAssembler';
 import { formatBytes } from '../core/format';
 import { type AnyFrame, parseAny } from '../core/frames';
 import { environment, fileSection, percentile, timelineBins } from '../core/summary';
@@ -31,6 +34,9 @@ export function ReceiverPage({ debug, passphrase }: { debug: boolean; passphrase
   const mode = useRef<'camera' | 'video'>('camera');
   const calib = useRef(new CalibTracker());
   const log = useRef<string[]>([]);
+  const saver = useRef(new ProgressSaver());
+  const replaying = useRef(false);
+  const [saved, setSaved] = useState<SavedProgress | null>(null);
   const [, setTick] = useState(0);
   const [foreign, setForeign] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
@@ -63,11 +69,12 @@ export function ReceiverPage({ debug, passphrase }: { debug: boolean; passphrase
       render();
       return;
     }
-    if (!asm.current) asm.current = frame.kind === 'H2' || frame.kind === 'C' ? new FountainAssembler() : new Assembler();
+    if (!asm.current) asm.current = newAssembler(frame);
     const a = asm.current;
     const outcome = a.ingest(frame);
     if (outcome === 'foreign') { c.foreign++; setForeign(true); note(c, `foreign ${describe(frame)}`); return; }
     if (!c.t0) c.t0 = performance.now();
+    if (!replaying.current && a.id && isSaveable(outcome)) saver.current.push(a.id, text);
     c.valid++;
     if (outcome === 'new') { c.useful++; if (c.usefulAt.length < 5000) c.usefulAt.push(performance.now()); }
     else if (outcome === 'duplicate') c.duplicate++;
@@ -78,6 +85,7 @@ export function ReceiverPage({ debug, passphrase }: { debug: boolean; passphrase
       finishing.current = true;
       c.t1 = performance.now();
       a.finish().then((r) => {
+        saver.current.discard(); void clearSaved();
         setResult(r);
         if (r.ok) setUrl(URL.createObjectURL(r.blob));
         const m = a.meta!;
@@ -114,7 +122,29 @@ export function ReceiverPage({ debug, passphrase }: { debug: boolean; passphrase
     return () => clearInterval(t);
   }, [calibActive, state]);
 
+  // Offer to resume a transfer that was interrupted (tab unloaded, app closed).
+  useEffect(() => {
+    void loadSaved().then(setSaved);
+    const s = saver.current;
+    const hide = () => { if (document.visibilityState === 'hidden') s.flush(); };
+    document.addEventListener('visibilitychange', hide);
+    window.addEventListener('pagehide', () => s.flush());
+    return () => { document.removeEventListener('visibilitychange', hide); s.flush(); };
+  }, []);
+
+  const resume = () => {
+    if (!saved) return;
+    replaying.current = true;
+    for (const t of saved.frames) onText(t);
+    replaying.current = false;
+    saver.current.adopt(saved.id, saved.nextSeq);
+    setSaved(null);
+    render();
+  };
+  const discardSaved = () => { void clearSaved(); setSaved(null); };
+
   const reset = () => {
+    saver.current.discard(); void clearSaved(); setSaved(null);
     asm.current = null;
     counters.current = fresh();
     calib.current = new CalibTracker();
@@ -173,6 +203,12 @@ export function ReceiverPage({ debug, passphrase }: { debug: boolean; passphrase
 
   return (
     <section className="panel">
+      {saved && !asm.current && (
+        <div className="done">
+          <p>Saved progress from an earlier scan: {saved.frames.length} frames, {new Date(saved.updated).toLocaleTimeString()}. It is kept only on this device and expires after a day.</p>
+          <div className="row"><button className="primary" onClick={resume}>Resume</button><button onClick={discardSaved}>Discard</button></div>
+        </div>
+      )}
       <div className="camera">
         <video ref={video} playsInline muted />
         {state !== 'running' && <div className="camera-off">{state === 'starting' ? 'Starting…' : 'Camera is off'}</div>}
@@ -223,7 +259,9 @@ export function ReceiverPage({ debug, passphrase }: { debug: boolean; passphrase
       {result?.ok && (
         <div className="done">
           <p>Verified. The SHA-256 matches the original file.</p>
-          <a className="primary button" href={url} download={result.name}>Download {result.name}</a>
+          {result.blob.type === ENVELOPE_MIME
+            ? <DecryptPanel blob={result.blob} />
+            : <a className="primary button" href={url} download={result.name}>Download {result.name}</a>}
         </div>
       )}
       {result && !result.ok && <p className="warn">{result.reason}</p>}
@@ -261,7 +299,7 @@ export function ReceiverPage({ debug, passphrase }: { debug: boolean; passphrase
             <small>(next start)</small>
           </label>
           <label className="toggle">Codes per image
-            <select value={options.maxSymbols} onChange={(e) => setOptions({ maxSymbols: Number(e.target.value) })}><option value={1}>1</option><option value={2}>2</option></select>
+            <select value={options.maxSymbols} onChange={(e) => setOptions({ maxSymbols: Number(e.target.value) })}><option value={1}>1</option><option value={2}>2</option><option value={3}>3</option><option value={4}>4</option></select>
           </label>
           <pre className="log" aria-label="Recent frames">{log.current.slice(-40).join('\n') || 'No frames yet.'}</pre>
           <button className="quiet" onClick={async () => copy('summary', JSON.stringify(await buildSummary(), null, 2))}>{copied === 'summary' ? 'Copied' : 'Copy session summary'}</button>

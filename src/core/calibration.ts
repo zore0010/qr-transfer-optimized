@@ -4,20 +4,24 @@ import type { FrameSource } from './session';
 import type { Ecc } from './types';
 
 /** Calibration: the sender cycles through QR settings and the receiver measures how many frames get through. */
-export interface CalibStep { v: number; e: Ecc; fps: number; codes: 1 | 2; seconds: number }
+export interface CalibStep { v: number; e: Ecc; fps: number; codes: 1 | 2 | 3 | 4; seconds: number }
 export const SETTLE_SECONDS = 1.5; // camera refocus time at the start of each step, not counted
 
-const step = (v: number, fps: number, codes: 1 | 2, seconds: number): CalibStep => ({ v, e: 'L', fps, codes, seconds });
+const step = (v: number, fps: number, codes: 1 | 2 | 3 | 4, seconds: number): CalibStep => ({ v, e: 'L', fps, codes, seconds });
 
 export const QUICK_PRESET: CalibStep[] = [
   step(40, 3, 1, 8), step(40, 5, 1, 8), step(40, 8, 1, 8),
   step(30, 5, 1, 8), step(30, 8, 1, 8), step(30, 10, 1, 8),
   step(30, 4, 2, 8), step(30, 6, 2, 8),
   step(25, 6, 2, 8), step(25, 8, 2, 8),
+  step(25, 4, 3, 8), step(25, 6, 3, 8),
+  step(20, 4, 4, 8), step(20, 6, 4, 8),
 ];
 
-export const THOROUGH_PRESET: CalibStep[] = [40, 30, 25, 20].flatMap((v) =>
-  ([1, 2] as const).flatMap((c) => [3, 6, 9].map((f) => step(v, f, c, 6))));
+/** More codes per frame need smaller versions to stay readable, so each count gets its own versions. */
+const VERSIONS_FOR: Record<1 | 2 | 3 | 4, number[]> = { 1: [40, 30, 25, 20], 2: [30, 25, 20], 3: [25, 20], 4: [25, 20] };
+export const THOROUGH_PRESET: CalibStep[] = ([1, 2, 3, 4] as const).flatMap((c) =>
+  VERSIONS_FOR[c].flatMap((v) => [3, 6, 9].map((f) => step(v, f, c, 6))));
 
 export const framesIn = (s: CalibStep) => Math.round(s.fps * s.seconds);
 export const symbolsIn = (s: CalibStep) => framesIn(s) * s.codes;

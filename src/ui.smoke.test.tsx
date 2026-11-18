@@ -24,6 +24,6 @@ it('renders the player for a file stream (with chunk search) and for calibration
   expect(fileHtml).toContain('Find a chunk');
   expect(fileHtml).toContain('Copy session summary');
   const cal = renderToString(<QrPlayer source={calibrationSource(QUICK_PRESET, 'ABCDEF12', () => 1000)} version={40} ecc="L" fps={3} onFpsChange={() => {}} onClose={() => {}} debug={false} passphrase="" />);
-  expect(cal).toContain('Step 1/10');
+  expect(cal).toContain('Step 1/14');
   expect(cal).not.toContain('Find a chunk');
 });

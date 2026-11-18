@@ -1,0 +1,14 @@
+{
+  "name": "QR Transfer",
+  "short_name": "QR Transfer",
+  "description": "Move a file between devices through the camera. No network, no upload.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#16303a",
+  "theme_color": "#16303a",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

@@ -6,7 +6,7 @@ export type ScanState = 'idle' | 'starting' | 'running' | 'error';
 const MAX_WIDTH = 1920;
 
 export interface ScanOptions { workers: number; roi: boolean; maxSymbols: number; tryHarder: boolean }
-export const DEFAULT_OPTIONS: ScanOptions = { workers: 2, roi: true, maxSymbols: 2, tryHarder: true };
+export const DEFAULT_OPTIONS: ScanOptions = { workers: 2, roi: true, maxSymbols: 4, tryHarder: true };
 
 export interface ScanStats {
   captured: number; dropped: number; processed: number; hits: number; roiFrames: number; fullFrames: number;

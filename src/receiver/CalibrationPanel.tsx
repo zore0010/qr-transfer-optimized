@@ -28,7 +28,7 @@ export function CalibrationPanel({ results, onCopy, copied }: { results: StepRes
       {steady && (
         <div className="done">
           <p>Recommended: {label(steady)}. About {formatBytes(Math.round(steady.bytesPerSec))}/s with {Math.round(steady.p * 100)}% of frames read.</p>
-          {steady.codes > 1 && <p>Set "Codes per frame" to 2 on the sender.</p>}
+          {steady.codes > 1 && <p>Set "Codes per frame" to {steady.codes} on the sender.</p>}
           {peak && peak.step !== steady.step && <p>Fastest raw result: {label(peak)} at {formatBytes(Math.round(peak.bytesPerSec))}/s, but only {Math.round(peak.p * 100)}% of frames read.</p>}
           <p>Use QRT2 with these settings, so missed frames cost little.</p>
         </div>

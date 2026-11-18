@@ -73,7 +73,7 @@ export function QrPlayer({ source, version, ecc, fps, onFpsChange, onClose, debu
 
   const paintCached = useCallback((index: number) => {
     const codes = cache.current.get(index);
-    if (codes && canvas.current) paintCodes(canvas.current, codes, pickLayout(canvas.current.parentElement));
+    if (codes && canvas.current) paintCodes(canvas.current, codes, pickLayout(canvas.current.parentElement, codes.length));
   }, []);
 
   const requestAround = useCallback((center: number) => {
@@ -128,7 +128,7 @@ export function QrPlayer({ source, version, ecc, fps, onFpsChange, onClose, debu
   useEffect(() => {
     if (workerFailed) {
       const p = paramsAt(pos);
-      if (canvas.current) paintCodes(canvas.current, source.texts(pos).map((t) => buildModules(t, p.version, p.ecc)), pickLayout(canvas.current.parentElement));
+      if (canvas.current) paintCodes(canvas.current, source.texts(pos).map((t) => buildModules(t, p.version, p.ecc)), pickLayout(canvas.current.parentElement, source.codes));
       return;
     }
     paintCached(pos);

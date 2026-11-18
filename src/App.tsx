@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { DebugTools } from './DebugTools';
 import { ReceiverPage } from './receiver/ReceiverPage';
 import { SenderPage } from './sender/SenderPage';
+import { ThemeToggle } from './ThemeToggle';
 
 const KEY = 'qr-transfer-debug';
 const readDebug = () => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } };
@@ -18,6 +19,7 @@ export default function App() {
       <header>
         <div className="top">
           <h1>QR Transfer</h1>
+          <ThemeToggle />
           <button className="quiet" aria-pressed={debug} onClick={toggleDebug}>Debug {debug ? 'on' : 'off'}</button>
         </div>
         <p>Move a file between devices through the camera. No network, no upload.</p>
