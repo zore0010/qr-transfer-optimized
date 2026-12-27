@@ -20,6 +20,7 @@ export class RoiTracker {
   roi: Roi | null = null;
   private misses = 0;
   private since = 0;
+  private counts: number[] = [];
   constructor(private maxMisses = 3, private probeEvery = 20, private margin = 0.3) {}
 
   /** Region to capture next, or null for the full frame (also every probeEvery frames, to notice movement). */
@@ -29,11 +30,21 @@ export class RoiTracker {
     return this.roi;
   }
 
-  /** boxes are in full-frame coordinates; empty = nothing decoded. */
-  report(boxes: Box[], used: Roi | null, W: number, H: number) {
-    if (boxes.length) { this.roi = roiFromBoxes(boxes, W, H, this.margin); this.misses = 0; return; }
-    if (used && ++this.misses >= this.maxMisses) { this.roi = null; this.misses = 0; }
+  /**
+   * How many symbols to ask the decoder for. Asking for more than are on screen makes it keep searching,
+   * so a cropped frame asks only for the most seen recently; a full frame always searches for up to max.
+   */
+  symbolLimit(used: Roi | null, max: number): number {
+    const seen = Math.max(0, ...this.counts);
+    return used && seen ? Math.min(seen, max) : max;
   }
 
-  reset() { this.roi = null; this.misses = 0; this.since = 0; }
+  /** boxes are in full-frame coordinates; empty = nothing decoded. */
+  report(boxes: Box[], used: Roi | null, W: number, H: number) {
+    if (boxes.length) { this.counts.push(boxes.length); if (this.counts.length > 40) this.counts.shift(); }
+    if (boxes.length) { this.roi = roiFromBoxes(boxes, W, H, this.margin); this.misses = 0; return; }
+    if (used && ++this.misses >= this.maxMisses) { this.roi = null; this.misses = 0; this.counts = []; }
+  }
+
+  reset() { this.roi = null; this.misses = 0; this.since = 0; this.counts = []; }
 }

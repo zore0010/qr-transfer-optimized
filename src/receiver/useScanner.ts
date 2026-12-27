@@ -129,7 +129,7 @@ export function useScanner(onText: (text: string) => void) {
             busy.add(worker);
             s.captured++;
             if (roi) s.roiFrames++; else s.fullFrames++;
-            worker.postMessage({ id, width: img.width, height: img.height, buffer: img.data.buffer, maxSymbols: optRef.current.maxSymbols, tryHarder: optRef.current.tryHarder }, [img.data.buffer]);
+            worker.postMessage({ id, width: img.width, height: img.height, buffer: img.data.buffer, maxSymbols: tracker.symbolLimit(roi, optRef.current.maxSymbols), tryHarder: optRef.current.tryHarder }, [img.data.buffer]);
           }
         }
         if ('requestVideoFrameCallback' in v) v.requestVideoFrameCallback(tick); else requestAnimationFrame(tick);
