@@ -79,3 +79,23 @@ describe('scanner pipeline pieces', () => {
     expect(tCrop).toBeLessThan(tFull);
   });
 });
+
+describe('symbol limit', () => {
+  const box = { x0: 100, y0: 100, x1: 300, y1: 300 };
+  const used = { x: 40, y: 40, w: 320, h: 320 };
+  it('asks a crop only for what was seen, and a full frame for the maximum', () => {
+    const t = new RoiTracker();
+    expect(t.symbolLimit(used, 4)).toBe(4);
+    t.report([box], null, 1920, 1080);
+    expect(t.symbolLimit(used, 4)).toBe(1);
+    expect(t.symbolLimit(null, 4)).toBe(4);
+  });
+  it('keeps the higher count through partial reads and clears it after losing the region', () => {
+    const t = new RoiTracker();
+    t.report([box, box], null, 1920, 1080);
+    t.report([box], used, 1920, 1080);
+    expect(t.symbolLimit(used, 4)).toBe(2);
+    for (let i = 0; i < 3; i++) t.report([], used, 1920, 1080);
+    expect(t.symbolLimit(used, 4)).toBe(4);
+  });
+});
